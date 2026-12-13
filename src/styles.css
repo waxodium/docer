@@ -99,30 +99,13 @@ body.doc-body {
     line-height: 1.5;
 }
 
-.doc-list-tight {
-    margin-top: 0;
-    margin-bottom: 16px;
-}
-
-.doc-list-tight > li {
+.doc-list > li {
     margin: 0;
     padding: 0;
     line-height: 1.4;
 }
 
-.doc-list-loose {
-    margin-top: 0;
-    margin-bottom: 16px;
-}
-
-.doc-list-loose > li {
-    margin: 0 0 12px;
-    padding: 0;
-    line-height: 1.5;
-}
-
-.doc-list .doc-list-tight,
-.doc-list .doc-list-loose {
+.doc-list .doc-list {
     margin-bottom: 0;
 }
 

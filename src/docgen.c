@@ -1079,55 +1079,11 @@ static int process_code_block(FILE *in, FILE *out, char *opening_line)
 }
 
 
-static int list_level_is_loose(char **lines, size_t count, size_t pos, size_t indent)
-{
-    int pending_blank = 0;
-    int seen_item = 0;
-
-    while (pos < count) {
-        char *content = trim(lines[pos]);
-        size_t spaces = leading_spaces(lines[pos]);
-
-        if (*content == '\0') {
-            pending_blank = 1;
-            pos++;
-            continue;
-        }
-
-        if (!is_list_item_at(lines[pos], spaces)) {
-            break;
-        }
-
-        if (spaces < indent) {
-            break;
-        }
-
-        if (spaces == indent) {
-            if (pending_blank && seen_item) {
-                return 1;
-            }
-
-            seen_item = 1;
-        }
-
-        pending_blank = 0;
-        pos++;
-    }
-
-    return 0;
-}
-
-
 static int write_list_level(char **lines, size_t count, size_t *pos, size_t indent, FILE *out)
 {
-    int loose = list_level_is_loose(lines, count, *pos, indent);
     int item_open = 0;
 
-    if (loose) {
-        fputs("<ul class=\"doc-list doc-list-loose\">\n", out);
-    } else {
-        fputs("<ul class=\"doc-list doc-list-tight\">\n", out);
-    }
+    fputs("<ul class=\"doc-list\">\n", out);
 
     while (*pos < count) {
         char *raw = lines[*pos];
@@ -1256,6 +1212,11 @@ static int process_list(FILE *in, FILE *out, char *first_line)
                 break;
             }
 
+            if (is_list_item_at(current, spaces) && spaces < indent) {
+                stash_line(current);
+                break;
+            }
+
             if (collected_count >= collected_capacity) {
                 size_t new_capacity = collected_capacity == 0 ? 16 : collected_capacity * 2;
                 char **grown = realloc(collected, new_capacity * sizeof(*grown));
@@ -1287,6 +1248,10 @@ static int process_list(FILE *in, FILE *out, char *first_line)
         }
 
         success = write_list_level(collected, collected_count, &index, indent, out);
+
+        if (index < collected_count) {
+            stash_line(collected[index]);
+        }
 
         for (i = 0; i < collected_count; i++) free(collected[i]);
         free(collected);
