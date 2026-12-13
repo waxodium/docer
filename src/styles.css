@@ -1,0 +1,205 @@
+
+:root {
+    color-scheme: dark;
+
+    --bg: #181818;
+    --surface: #080808;
+    --text: #ffffff;
+    --muted: #999999;
+    --border: #444444;
+    --code-bg: #111111;
+    --link: #ffffff;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    background: var(--bg);
+}
+
+body.doc-body {
+    margin: 0;
+    padding: 48px 24px;
+    background: var(--bg);
+    color: var(--text);
+    font-family:
+        Inter,
+        "Segoe UI",
+        Helvetica,
+        Arial,
+        sans-serif;
+    font-size: 19px;
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+}
+
+.doc-container {
+    width: 100%;
+    max-width: 960px;
+    margin: 0 auto;
+}
+
+
+.doc-header {
+    margin-bottom: 48px;
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--border);
+}
+
+.doc-logo {
+    margin: 0 0 24px;
+    color: var(--text);
+    font-family: monospace;
+    font-size: 64px;
+    font-weight: 800;
+    letter-spacing: -4px;
+    line-height: 1;
+    white-space: pre;
+}
+
+.doc-title {
+    margin: 0;
+    font-size: 38px;
+    font-weight: 650;
+    letter-spacing: -1px;
+    line-height: 1.25;
+}
+
+
+.doc-heading {
+    margin: 48px 0 24px;
+    padding-bottom: 0;
+    border-bottom: none;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+.doc-h2 {
+    font-size: 30px;
+}
+
+.doc-h3 {
+    font-size: 25px;
+}
+
+.doc-h4 {
+    font-size: 21px;
+}
+
+
+.doc-paragraph {
+    margin: 0 0 24px;
+}
+
+.doc-list {
+    margin: 0 0 24px;
+    padding-left: 28px;
+}
+
+.doc-list-item {
+    margin: 0 0 8px;
+}
+
+
+.doc-table {
+    width: fit-content;
+    max-width: 100%;
+    margin: 28px 0 40px;
+    border-collapse: collapse;
+    border: 2px solid var(--border);
+    background: transparent;
+    font-size: 18px;
+}
+
+.doc-th,
+.doc-td {
+    padding: 6px 10px;
+    border: 2px solid var(--border);
+    background: transparent;
+    text-align: left;
+    vertical-align: top;
+}
+
+.doc-th {
+    color: var(--text);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.doc-td {
+    color: #dddddd;
+}
+
+.doc-cell-content {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+
+.doc-code {
+    padding: 3px 6px;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    background: var(--code-bg);
+    color: #eeeeee;
+    font-family:
+        "SFMono-Regular",
+        Consolas,
+        "Liberation Mono",
+        monospace;
+    font-size: 0.95em;
+}
+
+
+.doc-link {
+    color: var(--text);
+    text-decoration: underline;
+    text-decoration-color: #666666;
+    text-underline-offset: 3px;
+}
+
+.doc-link:hover {
+    text-decoration-color: white;
+}
+
+
+::selection {
+    background: #ffffff;
+    color: #000000;
+}
+
+
+@media (max-width: 600px) {
+    body.doc-body {
+        padding: 28px 16px;
+        font-size: 18px;
+    }
+
+    .doc-title {
+        font-size: 30px;
+    }
+
+    .doc-h2 {
+        font-size: 26px;
+    }
+
+    .doc-h3 {
+        font-size: 22px;
+    }
+
+    .doc-h4 {
+        font-size: 19px;
+    }
+
+    .doc-table {
+        font-size: 16px;
+    }
+
+    .doc-th,
+    .doc-td {
+        padding: 5px 8px;
+    }
+}
+
