@@ -4,8 +4,10 @@
 
 - [Introductions](#introductions)
 - [Starting](https://google.com)
-    - [Zig](https://ziglang.org)
-        - [Back Home](#programming-language-reference)
+    - [Keywords](https://ziglang.org)
+    - [Variables](https://google.com)
+    - [Functions](https://org.org)
+        - [export](#programming-language-reference)
 
 ## Introductions {#introductions}
 

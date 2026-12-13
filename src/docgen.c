@@ -94,6 +94,85 @@ static void stash_line(const char *line)
 }
 
 
+static int read_line_dynamic(FILE *in, char **buffer, size_t *capacity)
+{
+    size_t length = 0;
+    int ch;
+
+    if (*buffer == NULL) {
+        *capacity = 256;
+        *buffer = malloc(*capacity);
+
+        if (*buffer == NULL) {
+            return -1;
+        }
+    }
+
+    ch = fgetc(in);
+
+    if (ch == EOF) {
+        return ferror(in) ? -1 : 0;
+    }
+
+    while (ch != EOF && ch != '\n') {
+        if (length + 1 >= *capacity) {
+            char *grown;
+            size_t new_capacity = *capacity * 2;
+
+            grown = realloc(*buffer, new_capacity);
+
+            if (grown == NULL) {
+                return -1;
+            }
+
+            *buffer = grown;
+            *capacity = new_capacity;
+        }
+
+        (*buffer)[length++] = (char)ch;
+        ch = fgetc(in);
+    }
+
+    if (ferror(in)) {
+        return -1;
+    }
+
+    if (length > 0 && (*buffer)[length - 1] == '\r') {
+        length--;
+    }
+
+    (*buffer)[length] = '\0';
+    return 1;
+}
+
+
+static int next_line_dynamic(FILE *in, char **buffer, size_t *capacity)
+{
+    size_t length;
+
+    if (!has_pending_line) {
+        return read_line_dynamic(in, buffer, capacity);
+    }
+
+    length = strlen(pending_line);
+
+    if (length + 1 > *capacity) {
+        char *grown = realloc(*buffer, length + 1);
+
+        if (grown == NULL) {
+            return -1;
+        }
+
+        *buffer = grown;
+        *capacity = length + 1;
+    }
+
+    memcpy(*buffer, pending_line, length + 1);
+    has_pending_line = 0;
+    return 1;
+}
+
+
 static void write_escaped(FILE *out, const char *text)
 {
     while (*text) {
@@ -411,6 +490,32 @@ static void write_inline(FILE *out, const char *text)
 }
 
 
+static void write_escaped_code(FILE *out, const char *text)
+{
+    while (*text) {
+        switch (*text) {
+            case '&':
+                fputs("&amp;", out);
+                break;
+
+            case '<':
+                fputs("&lt;", out);
+                break;
+
+            case '>':
+                fputs("&gt;", out);
+                break;
+
+            default:
+                fputc((unsigned char)*text, out);
+                break;
+        }
+
+        text++;
+    }
+}
+
+
 
 static int is_table_line(const char *line)
 {
@@ -695,28 +800,260 @@ static int is_list_item(const char *line)
 }
 
 
-static int process_list(FILE *in, FILE *out, char *first_line)
+static size_t leading_spaces(const char *line)
 {
-    char line[MAX_LINE];
-    int status;
-    int first = 1;
+    size_t count = 0;
 
-    fputs("<ul class=\"doc-list\">\n", out);
-
-    for (;;) {
-        char *content;
-        char *item;
-
-        if (first) {
-            strcpy(line, first_line);
-            first = 0;
-            status = 1;
+    while (line[count] == ' ' || line[count] == '\t') {
+        if (line[count] == '\t') {
+            count += 4;
         } else {
-            status = next_line(in, line, sizeof(line));
+            count++;
+        }
+    }
+
+    return count;
+}
+
+
+static int is_fence_line(const char *line)
+{
+    char *content = trim((char *)line);
+
+    return content[0] == '`' && content[1] == '`' && content[2] == '`';
+}
+
+
+static size_t leading_prefix_chars(const char *line)
+{
+    size_t count = 0;
+
+    while (line[count] == ' ' || line[count] == '\t') {
+        count++;
+    }
+
+    return count;
+}
+
+
+static int is_list_item_at(const char *line, size_t indent)
+{
+    size_t spaces = leading_spaces(line);
+    size_t chars;
+
+    if (spaces != indent) {
+        return 0;
+    }
+
+    chars = leading_prefix_chars(line);
+
+    return line[chars] == '-' && line[chars + 1] == ' ';
+}
+
+
+static const char *known_language_name(const char *language)
+{
+    static const struct {
+        const char *identifier;
+        const char *name;
+    } known[] = {
+        { "c", "C" },
+        { "cpp", "C++" },
+        { "c++", "C++" },
+        { "javascript", "JavaScript" },
+        { "js", "JavaScript" },
+        { "typescript", "TypeScript" },
+        { "ts", "TypeScript" },
+        { "python", "Python" },
+        { "py", "Python" },
+        { "zig", "Zig" },
+        { "rust", "Rust" },
+        { "rs", "Rust" },
+        { "bash", "Bash" },
+        { "sh", "Bash" },
+        { "json", "JSON" },
+        { "html", "HTML" },
+        { "css", "CSS" },
+        { "markdown", "Markdown" },
+        { "md", "Markdown" },
+        { "bem", "BEM" },
+        { "txt", "Txt" }
+    };
+
+    size_t i;
+
+    for (i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        if (strcmp(language, known[i].identifier) == 0) {
+            return known[i].name;
+        }
+    }
+
+    return NULL;
+}
+
+
+static void make_start_case_label(const char *language, char *label, size_t capacity)
+{
+    size_t i;
+    size_t length = strlen(language);
+    int at_word_start = 1;
+
+    if (capacity == 0) {
+        return;
+    }
+
+    if (length >= capacity) {
+        length = capacity - 1;
+    }
+
+    for (i = 0; i < length; i++) {
+        unsigned char ch = (unsigned char)language[i];
+
+        if (ch == '-' || ch == '_') {
+            label[i] = ' ';
+            at_word_start = 1;
+        } else {
+            if (at_word_start && isalpha(ch)) {
+                ch = (unsigned char)toupper(ch);
+            }
+
+            label[i] = (char)ch;
+
+            if (ch == ' ') {
+                at_word_start = 1;
+            } else {
+                at_word_start = 0;
+            }
+        }
+    }
+
+    label[length] = '\0';
+}
+
+
+static int parse_fence(const char *line, char *language, size_t language_capacity, char *filename, size_t filename_capacity)
+{
+    const char *text = line;
+    const char *colon;
+    const char *end;
+    size_t identifier_length;
+    size_t filename_length;
+
+    while (*text == ' ' || *text == '\t') {
+        text++;
+    }
+
+    {
+        const char *fence_start = text;
+
+        while (*text == '`') {
+            text++;
         }
 
+        if (text == fence_start) {
+            return 0;
+        }
+    }
+
+    while (isspace((unsigned char)*text)) {
+        text++;
+    }
+
+    end = text;
+
+    while (*end != '\0' && !isspace((unsigned char)*end)) {
+        end++;
+    }
+
+    colon = strchr(text, ':');
+
+    if (colon != NULL && colon < end) {
+        identifier_length = (size_t)(colon - text);
+        filename_length = (size_t)(end - colon - 1);
+    } else {
+        identifier_length = (size_t)(end - text);
+        filename_length = 0;
+    }
+
+    if (identifier_length >= language_capacity) {
+        identifier_length = language_capacity - 1;
+    }
+
+    memcpy(language, text, identifier_length);
+    language[identifier_length] = '\0';
+
+    filename[0] = '\0';
+
+    if (filename_length > 0) {
+        if (filename_length >= filename_capacity) {
+            filename_length = filename_capacity - 1;
+        }
+
+        memcpy(filename, colon + 1, filename_length);
+        filename[filename_length] = '\0';
+    }
+
+    return 1;
+}
+
+
+static void write_code_block_label(FILE *out, const char *label)
+{
+    fputs("<figcaption class=\"doc-code-title\">", out);
+    write_escaped_code(out, label);
+    fputs("</figcaption>\n", out);
+}
+
+
+static int process_code_block(FILE *in, FILE *out, char *opening_line)
+{
+    char language[MAX_LINE];
+    char filename[MAX_LINE];
+    char label[MAX_LINE];
+    char *line = NULL;
+    size_t capacity = 0;
+    int status;
+    int first_content_line = 1;
+    const char *known;
+
+    if (!parse_fence(opening_line, language, sizeof(language), filename, sizeof(filename))) {
+        fprintf(stderr, "Invalid code block.\n");
+        return 0;
+    }
+
+    fputs("<figure class=\"doc-code-block\">\n", out);
+
+    if (filename[0] != '\0') {
+        write_code_block_label(out, filename);
+    } else if (language[0] != '\0') {
+        known = known_language_name(language);
+
+        if (known != NULL) {
+            write_code_block_label(out, known);
+        } else {
+            make_start_case_label(language, label, sizeof(label));
+            write_code_block_label(out, label);
+        }
+    }
+
+    fputs("<pre class=\"doc-code-block-body\">", out);
+
+    if (language[0] != '\0') {
+        fputs("<code class=\"language-", out);
+        write_escaped(out, language);
+        fputs("\"", out);
+    } else {
+        fputs("<code", out);
+    }
+
+    fputs(">", out);
+
+    for (;;) {
+        status = next_line_dynamic(in, &line, &capacity);
+
         if (status < 0) {
-            fprintf(stderr, "Input line exceeds maximum length.\n");
+            fprintf(stderr, "Cannot read code block.\n");
+            free(line);
             return 0;
         }
 
@@ -724,32 +1061,237 @@ static int process_list(FILE *in, FILE *out, char *first_line)
             break;
         }
 
-        content = trim(line);
+        if (is_fence_line(line)) {
+            break;
+        }
+
+        if (!first_content_line) {
+            fputc('\n', out);
+        }
+
+        first_content_line = 0;
+        write_escaped_code(out, line);
+    }
+
+    fputs("</code></pre>\n</figure>\n", out);
+    free(line);
+    return 1;
+}
+
+
+static int list_level_is_loose(char **lines, size_t count, size_t pos, size_t indent)
+{
+    int pending_blank = 0;
+    int seen_item = 0;
+
+    while (pos < count) {
+        char *content = trim(lines[pos]);
+        size_t spaces = leading_spaces(lines[pos]);
 
         if (*content == '\0') {
+            pending_blank = 1;
+            pos++;
+            continue;
+        }
+
+        if (!is_list_item_at(lines[pos], spaces)) {
             break;
         }
 
-        if (!is_list_item(content)) {
-            stash_line(line);
+        if (spaces < indent) {
             break;
         }
 
-        item = trim(content + 2);
+        if (spaces == indent) {
+            if (pending_blank && seen_item) {
+                return 1;
+            }
 
-        if (*item == '\0') {
-            fprintf(stderr, "Empty list item.\n");
+            seen_item = 1;
+        }
+
+        pending_blank = 0;
+        pos++;
+    }
+
+    return 0;
+}
+
+
+static int write_list_level(char **lines, size_t count, size_t *pos, size_t indent, FILE *out)
+{
+    int loose = list_level_is_loose(lines, count, *pos, indent);
+    int item_open = 0;
+
+    if (loose) {
+        fputs("<ul class=\"doc-list doc-list-loose\">\n", out);
+    } else {
+        fputs("<ul class=\"doc-list doc-list-tight\">\n", out);
+    }
+
+    while (*pos < count) {
+        char *raw = lines[*pos];
+        char *content = trim(raw);
+        size_t spaces = leading_spaces(raw);
+
+        if (*content == '\0') {
+            size_t next;
+
+            while (*pos < count && *trim(lines[*pos]) == '\0') {
+                (*pos)++;
+            }
+
+            if (*pos >= count) {
+                break;
+            }
+
+            next = leading_spaces(lines[*pos]);
+
+            if (is_list_item_at(lines[*pos], next) && next >= indent) {
+                continue;
+            }
+
+            break;
+        }
+
+        if (!is_list_item_at(raw, spaces)) {
+            break;
+        }
+
+        if (spaces < indent) {
+            break;
+        }
+
+        if (spaces == indent) {
+            char snapshot[MAX_LINE];
+            char *item;
+
+            if (item_open) {
+                fputs("</li>\n", out);
+                item_open = 0;
+            }
+
+            if (strlen(raw) >= sizeof(snapshot)) {
+                fprintf(stderr, "Input line exceeds maximum length.\n");
+                return 0;
+            }
+
+            strcpy(snapshot, raw);
+            item = trim(snapshot + leading_prefix_chars(snapshot) + 2);
+
+            if (*item == '\0') {
+                fprintf(stderr, "Empty list item.\n");
+                return 0;
+            }
+
+            fputs("<li>", out);
+            write_inline(out, item);
+            item_open = 1;
+            (*pos)++;
+            continue;
+        }
+
+        if (!item_open) {
+            fprintf(stderr, "List item has no parent item.\n");
             return 0;
         }
 
-        fputs("<li class=\"doc-list-item\">", out);
-        write_inline(out, item);
+        if (!write_list_level(lines, count, pos, spaces, out)) {
+            return 0;
+        }
+    }
+
+    if (item_open) {
         fputs("</li>\n", out);
     }
 
     fputs("</ul>\n", out);
-
     return 1;
+}
+
+
+static int process_list(FILE *in, FILE *out, char *first_line)
+{
+    {
+        char **collected = NULL;
+        size_t collected_count = 0;
+        size_t collected_capacity = 0;
+        char current[MAX_LINE];
+        size_t index = 0;
+        size_t i;
+        size_t indent;
+        int success;
+
+        indent = leading_spaces(first_line);
+        strcpy(current, first_line);
+
+        for (;;) {
+            char *collected_line;
+            int st;
+            size_t spaces;
+            char *content;
+
+            if (collected_count == 0) {
+                st = 1;
+            } else {
+                st = next_line(in, current, sizeof(current));
+            }
+
+            if (st < 0) {
+                fprintf(stderr, "Input line exceeds maximum length.\n");
+                for (i = 0; i < collected_count; i++) free(collected[i]);
+                free(collected);
+                return 0;
+            }
+
+            if (st == 0) {
+                break;
+            }
+
+            content = trim(current);
+            spaces = leading_spaces(current);
+
+            if (*content != '\0' && !is_list_item_at(current, spaces)) {
+                stash_line(current);
+                break;
+            }
+
+            if (collected_count >= collected_capacity) {
+                size_t new_capacity = collected_capacity == 0 ? 16 : collected_capacity * 2;
+                char **grown = realloc(collected, new_capacity * sizeof(*grown));
+
+                if (grown == NULL) {
+                    fprintf(stderr, "Out of memory.\n");
+                    free(collected);
+                    return 0;
+                }
+
+                collected = grown;
+                collected_capacity = new_capacity;
+            }
+
+            collected_line = malloc(strlen(current) + 1);
+
+            if (collected_line == NULL) {
+                fprintf(stderr, "Out of memory.\n");
+                {
+                    size_t k;
+                    for (k = 0; k < collected_count; k++) free(collected[k]);
+                }
+                free(collected);
+                return 0;
+            }
+
+            strcpy(collected_line, current);
+            collected[collected_count++] = collected_line;
+        }
+
+        success = write_list_level(collected, collected_count, &index, indent, out);
+
+        for (i = 0; i < collected_count; i++) free(collected[i]);
+        free(collected);
+        return success;
+    }
 }
 
 
@@ -787,7 +1329,7 @@ static int process_paragraph(FILE *in, FILE *out, char *first_line)
 
         next = trim(line);
 
-        if (*next == '\0' || *next == '#' || *next == '|' ||
+        if (*next == '\0' || *next == '#' || *next == '|' || is_fence_line(next) ||
             is_list_item(next)) {
             stash_line(line);
             break;
@@ -972,6 +1514,14 @@ static int process_markdown(FILE *in, FILE *out)
             continue;
         }
 
+        if (is_fence_line(content)) {
+            if (!process_code_block(in, out, line)) {
+                return 0;
+            }
+
+            continue;
+        }
+
         if (is_list_item(content)) {
             if (!process_list(in, out, line)) {
                 return 0;
@@ -1028,6 +1578,32 @@ static int collect_heading_ids(FILE *in)
         }
 
         content = trim(line);
+
+        if (is_fence_line(content)) {
+            char *code_line = NULL;
+            size_t code_capacity = 0;
+
+            for (;;) {
+                status = read_line_dynamic(in, &code_line, &code_capacity);
+
+                if (status < 0) {
+                    fprintf(stderr, "Cannot read code block.\n");
+                    free(code_line);
+                    return 0;
+                }
+
+                if (status == 0 || is_fence_line(code_line)) {
+                    break;
+                }
+            }
+
+            free(code_line);
+            continue;
+        }
+
+        if (*content == '\0') {
+            continue;
+        }
 
         if (*content != '#') {
             continue;

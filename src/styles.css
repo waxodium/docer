@@ -1,4 +1,3 @@
-
 :root {
     color-scheme: dark;
 
@@ -93,13 +92,79 @@ body.doc-body {
     margin: 0 0 24px;
 }
 
+
 .doc-list {
     margin: 0 0 24px;
     padding-left: 28px;
+    line-height: 1.5;
 }
 
-.doc-list-item {
-    margin: 0 0 8px;
+.doc-list-tight {
+    margin-top: 0;
+    margin-bottom: 16px;
+}
+
+.doc-list-tight > li {
+    margin: 0;
+    padding: 0;
+    line-height: 1.4;
+}
+
+.doc-list-loose {
+    margin-top: 0;
+    margin-bottom: 16px;
+}
+
+.doc-list-loose > li {
+    margin: 0 0 12px;
+    padding: 0;
+    line-height: 1.5;
+}
+
+.doc-list .doc-list-tight,
+.doc-list .doc-list-loose {
+    margin-bottom: 0;
+}
+
+
+.doc-code-block {
+    width: fit-content;
+    max-width: 100%;
+    margin: 28px 0 40px;
+}
+
+.doc-code-title {
+    padding: 8px 12px;
+    color: var(--muted);
+    font-family: monospace;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.doc-code-block-body {
+    max-width: 100%;
+    margin: 0;
+    padding: 16px;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-family:
+        "SFMono-Regular",
+        Consolas,
+        "Liberation Mono",
+        monospace;
+    font-size: 15px;
+    line-height: 1.6;
+    white-space: pre;
+}
+
+.doc-code-block-body code {
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
 }
 
 
@@ -202,4 +267,3 @@ body.doc-body {
         padding: 5px 8px;
     }
 }
-
