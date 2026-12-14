@@ -354,7 +354,7 @@ static void write_inline(FILE *out, const char *text)
 
                             fputs("<a class=\"doc-link\" href=\"", out);
                             write_escaped(out, url);
-                            fputs("\" rel=\"noopener noreferrer\">", out);
+                            fputs("\" target=\"_blank\" rel=\"noopener noreferrer\">", out);
                             write_inline(out, label);
                             fputs("</a>", out);
 
@@ -376,7 +376,7 @@ static void write_inline(FILE *out, const char *text)
 
                             fputs("<a class=\"doc-link\" href=\"", out);
                             write_escaped(out, url);
-                            fputs("\">", out);
+                            fputs("\" target=\"_blank\">", out);
                             write_inline(out, label);
                             fputs("</a>", out);
 
@@ -858,26 +858,10 @@ static const char *known_language_name(const char *language)
         const char *name;
     } known[] = {
         { "c", "C" },
-        { "cpp", "C++" },
-        { "c++", "C++" },
-        { "javascript", "JavaScript" },
-        { "js", "JavaScript" },
-        { "typescript", "TypeScript" },
-        { "ts", "TypeScript" },
-        { "python", "Python" },
-        { "py", "Python" },
-        { "zig", "Zig" },
-        { "rust", "Rust" },
-        { "rs", "Rust" },
-        { "bash", "Bash" },
-        { "sh", "Bash" },
-        { "json", "JSON" },
-        { "html", "HTML" },
-        { "css", "CSS" },
-        { "markdown", "Markdown" },
-        { "md", "Markdown" },
         { "bem", "BEM" },
-        { "txt", "Txt" }
+        { "txt", "Txt" },
+        { "assembly", "Assembly" },
+        { "asm", "Assembly" }
     };
 
     size_t i;
@@ -997,11 +981,93 @@ static int parse_fence(const char *line, char *language, size_t language_capacit
 }
 
 
-static void write_code_block_label(FILE *out, const char *label)
+static void write_code_text_with_links(FILE *out, const char *text)
 {
-    fputs("<figcaption class=\"doc-code-title\">", out);
-    write_escaped_code(out, label);
-    fputs("</figcaption>\n", out);
+    while (*text) {
+        if (*text == '[') {
+            const char *label_end = strchr(text + 1, ']');
+
+            if (label_end != NULL && label_end[1] == '(') {
+                const char *url_end = strchr(label_end + 2, ')');
+
+                if (url_end != NULL) {
+                    char label[MAX_LINE];
+                    char url[MAX_LINE];
+
+                    size_t label_length =
+                        (size_t)(label_end - text - 1);
+
+                    size_t url_length =
+                        (size_t)(url_end - label_end - 2);
+
+                    if (label_length < sizeof(label) &&
+                        url_length < sizeof(url)) {
+
+                        memcpy(label, text + 1, label_length);
+                        label[label_length] = '\0';
+
+                        memcpy(url, label_end + 2, url_length);
+                        url[url_length] = '\0';
+
+                        if (strncmp(url, "https://", 8) == 0 ||
+                            strncmp(url, "http://", 7) == 0) {
+
+                            fputs("<a class=\"doc-link\" href=\"", out);
+                            write_escaped(out, url);
+                            fputs("\" target=\"_blank\" rel=\"noopener noreferrer\">", out);
+                            write_escaped_code(out, label);
+                            fputs("</a>", out);
+
+                            text = url_end + 1;
+                            continue;
+                        }
+
+                        if (url[0] == '#') {
+                            const char *target = url + 1;
+                            size_t target_length = strlen(target);
+
+                            if (!is_valid_heading_id(target, target_length)) {
+                                fprintf(stderr, "Invalid heading link: %s\n", url);
+                                link_error = 1;
+                            } else if (!has_heading_id(target)) {
+                                fprintf(stderr, "Unknown heading ID: %s\n", target);
+                                link_error = 1;
+                            }
+
+                            fputs("<a class=\"doc-link\" href=\"", out);
+                            write_escaped(out, url);
+                            fputs("\" target=\"_blank\">", out);
+                            write_escaped_code(out, label);
+                            fputs("</a>", out);
+
+                            text = url_end + 1;
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+
+        switch (*text) {
+            case '&':
+                fputs("&amp;", out);
+                break;
+
+            case '<':
+                fputs("&lt;", out);
+                break;
+
+            case '>':
+                fputs("&gt;", out);
+                break;
+
+            default:
+                fputc((unsigned char)*text, out);
+                break;
+        }
+
+        text++;
+    }
 }
 
 
@@ -1021,29 +1087,42 @@ static int process_code_block(FILE *in, FILE *out, char *opening_line)
         return 0;
     }
 
-    fputs("<figure class=\"doc-code-block\">\n", out);
+    fputs("<div class=\"doc-code-block gb-code-block\" data-code-editor>\n", out);
+
+    fputs("<div class=\"doc-code-title gb-code-header\">\n", out);
 
     if (filename[0] != '\0') {
-        write_code_block_label(out, filename);
+        fputs("<span class=\"doc-code-filename gb-filename\">", out);
+        write_escaped_code(out, filename);
+        fputs("</span>\n", out);
     } else if (language[0] != '\0') {
+        const char *language_name;
+
         known = known_language_name(language);
 
         if (known != NULL) {
-            write_code_block_label(out, known);
+            language_name = known;
         } else {
             make_start_case_label(language, label, sizeof(label));
-            write_code_block_label(out, label);
+            language_name = label;
         }
+
+        fputs("<span class=\"doc-code-filename gb-filename\">", out);
+        write_escaped_code(out, language_name);
+        fputs("</span>\n", out);
     }
 
-    fputs("<pre class=\"doc-code-block-body\">", out);
+    fputs("<button type=\"button\" class=\"doc-code-copy gb-copy-btn\" onclick=\"copyCode(this)\">Copy</button>\n", out);
+    fputs("</div>\n", out);
+
+    fputs("<div class=\"doc-editor-shell\">\n", out);
+    fputs("<div class=\"doc-gutter gb-gutter\" aria-hidden=\"true\"></div>\n", out);
+    fputs("<pre><code", out);
 
     if (language[0] != '\0') {
-        fputs("<code class=\"language-", out);
+        fputs(" class=\"language-", out);
         write_escaped(out, language);
         fputs("\"", out);
-    } else {
-        fputs("<code", out);
     }
 
     fputs(">", out);
@@ -1070,10 +1149,10 @@ static int process_code_block(FILE *in, FILE *out, char *opening_line)
         }
 
         first_content_line = 0;
-        write_escaped_code(out, line);
+        write_code_text_with_links(out, line);
     }
 
-    fputs("</code></pre>\n</figure>\n", out);
+    fputs("</code></pre>\n</div>\n</div>\n", out);
     free(line);
     return 1;
 }
@@ -1409,6 +1488,23 @@ static int write_document_start(FILE *out, FILE *css)
 static void write_document_end(FILE *out)
 {
     fputs(
+        "  <script>\n"
+        "function copyCode(button) {\n"
+        "  const code = button.closest('.gb-code-block').querySelector('code').innerText;\n"
+        "  navigator.clipboard.writeText(code);\n"
+        "  button.innerText = 'Copied';\n"
+        "  setTimeout(() => button.innerText = 'Copy', 1500);\n"
+        "}\n"
+        "document.querySelectorAll('[data-code-editor]').forEach((block) => {\n"
+        "  const code = block.querySelector('code');\n"
+        "  const gutter = block.querySelector('.gb-gutter');\n"
+        "  function syncGutter() {\n"
+        "    const lines = code.textContent.split(String.fromCharCode(10)).length;\n"
+        "    gutter.textContent = Array.from({ length: lines }, (_, i) => i + 1).join(String.fromCharCode(10));\n"
+        "  }\n"
+        "  syncGutter();\n"
+        "});\n"
+        "  </script>\n"
         "  </div>\n"
         "</body>\n"
         "</html>\n",

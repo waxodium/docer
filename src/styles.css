@@ -1,13 +1,29 @@
 :root {
     color-scheme: dark;
 
-    --bg: #181818;
-    --surface: #080808;
-    --text: #ffffff;
+    --bg: #161616;
+    --surface: #1e1e1e;
+    --text: #e4e4e4;
     --muted: #999999;
-    --border: #444444;
-    --code-bg: #111111;
-    --link: #ffffff;
+    --border: #383838;
+    --code-bg: #232323;
+    --inline-code: #e4e4e4;
+    --link: #458588;
+    --link-hover: #9fc5e8;
+
+    --gb-bg: #1e1e1e;
+    --gb-header-bg: #232323;
+    --gb-border: #383838;
+    --gb-fg: #e4e4e4;
+    --gb-fg-muted: #999999;
+    --gb-red: #e06c75;
+    --gb-green: #98c379;
+    --gb-yellow: #e5c07b;
+    --gb-blue: #61afef;
+    --gb-purple: #c678dd;
+    --gb-aqua: #56b6c2;
+    --gb-orange: #d19a66;
+    --gb-gray: #7f848e;
 }
 
 * {
@@ -40,7 +56,6 @@ body.doc-body {
     margin: 0 auto;
 }
 
-
 .doc-header {
     margin-bottom: 48px;
     padding-bottom: 24px;
@@ -66,7 +81,6 @@ body.doc-body {
     line-height: 1.25;
 }
 
-
 .doc-heading {
     margin: 48px 0 24px;
     padding-bottom: 0;
@@ -87,11 +101,9 @@ body.doc-body {
     font-size: 21px;
 }
 
-
 .doc-paragraph {
     margin: 0 0 24px;
 }
-
 
 .doc-list {
     margin: 0 0 24px;
@@ -109,19 +121,53 @@ body.doc-body {
     margin-bottom: 0;
 }
 
-
 .doc-code-block {
-    width: fit-content;
+    width: 100%;
     max-width: 100%;
     margin: 28px 0 40px;
 }
 
 .doc-code-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
     padding: 8px 12px;
     color: var(--muted);
     font-family: monospace;
     font-size: 13px;
     line-height: 1.4;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    border-left: 1px solid var(--border);
+    border-radius: 0;
+}
+
+.doc-code-filename {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.doc-code-language {
+    color: var(--muted);
+    text-transform: uppercase;
+}
+
+.doc-code-copy {
+    margin-left: auto;
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: 0;
+    background: var(--code-bg);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.doc-code-copy:hover {
+    background: var(--border);
 }
 
 .doc-code-block-body {
@@ -129,7 +175,11 @@ body.doc-body {
     margin: 0;
     padding: 16px;
     overflow-x: auto;
-    border: 1px solid var(--border);
+    border-top: none;
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    border-left: 1px solid var(--border);
+    border-radius: 0;
     background: var(--surface);
     color: var(--text);
     font-family:
@@ -150,13 +200,12 @@ body.doc-body {
     font: inherit;
 }
 
-
 .doc-table {
     width: fit-content;
     max-width: 100%;
     margin: 28px 0 40px;
     border-collapse: collapse;
-    border: 2px solid var(--border);
+    border: 1px solid var(--border);
     background: transparent;
     font-size: 18px;
 }
@@ -164,7 +213,7 @@ body.doc-body {
 .doc-th,
 .doc-td {
     padding: 6px 10px;
-    border: 2px solid var(--border);
+    border: 1px solid var(--border);
     background: transparent;
     text-align: left;
     vertical-align: top;
@@ -177,7 +226,7 @@ body.doc-body {
 }
 
 .doc-td {
-    color: #dddddd;
+    color: var(--text);
 }
 
 .doc-cell-content {
@@ -185,13 +234,12 @@ body.doc-body {
     overflow-wrap: anywhere;
 }
 
-
 .doc-code {
     padding: 3px 6px;
     border: 1px solid var(--border);
-    border-radius: 3px;
+    border-radius: 0;
     background: var(--code-bg);
-    color: #eeeeee;
+    color: var(--inline-code);
     font-family:
         "SFMono-Regular",
         Consolas,
@@ -200,24 +248,22 @@ body.doc-body {
     font-size: 0.95em;
 }
 
-
 .doc-link {
-    color: var(--text);
+    color: var(--link);
     text-decoration: underline;
-    text-decoration-color: #666666;
+    text-decoration-color: var(--link);
     text-underline-offset: 3px;
 }
 
 .doc-link:hover {
-    text-decoration-color: white;
+    color: var(--link-hover);
+    text-decoration-color: var(--link-hover);
 }
-
 
 ::selection {
-    background: #ffffff;
-    color: #000000;
+    background: var(--link);
+    color: var(--bg);
 }
-
 
 @media (max-width: 600px) {
     body.doc-body {
@@ -249,4 +295,106 @@ body.doc-body {
     .doc-td {
         padding: 5px 8px;
     }
+}
+
+.gb-code-block {
+  width: 100%;
+  max-width: 100%;
+  background-color: var(--gb-bg);
+  color: var(--gb-fg);
+  border: 1px solid var(--gb-border);
+  border-radius: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 1rem 0;
+}
+
+.gb-code-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background-color: var(--gb-header-bg);
+  border-bottom: 1px solid var(--gb-border);
+  padding: 6px 12px;
+}
+
+.gb-filename {
+  color: var(--gb-fg-muted);
+  font-size: 13px;
+}
+
+.gb-copy-btn {
+  background-color: transparent;
+  color: var(--gb-fg);
+  border: 1px solid var(--gb-border);
+  border-radius: 0;
+  padding: 2px 8px;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.gb-copy-btn:hover {
+  background-color: var(--gb-border);
+}
+
+.gb-code-block pre {
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
+}
+
+.gb-kw { color: var(--gb-red); }
+.gb-str { color: var(--gb-green); }
+.gb-type { color: var(--gb-yellow); }
+.gb-fn { color: var(--gb-blue); }
+.gb-num { color: var(--gb-purple); }
+.gb-op { color: var(--gb-aqua); }
+.gb-const { color: var(--gb-orange); }
+.gb-cmt { color: var(--gb-gray); font-style: italic; }
+/* Editor shell with real line numbers */
+.doc-editor-shell {
+  display: flex;
+  background: var(--gb-bg);
+  border-top: none;
+  border-right: 1px solid var(--gb-border);
+  border-bottom: 1px solid var(--gb-border);
+  border-left: 1px solid var(--gb-border);
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.gb-gutter {
+  padding: 12px 10px;
+  background: var(--gb-header-bg);
+  color: var(--gb-fg-muted);
+  border-right: 1px solid var(--gb-border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: right;
+  user-select: none;
+  white-space: pre;
+}
+
+.gb-code-block pre {
+  flex: 1;
+  margin: 0;
+  padding: 12px 16px;
+  overflow-x: auto;
+  background: transparent;
+  color: var(--gb-fg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.gb-code-block pre code {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  border: none;
 }

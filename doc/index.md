@@ -20,8 +20,12 @@
 Welcome, programmers! This documentation is the beginning of 
 your Binary Emitter (AKA BEM) with detailed and friendly guide
 
-```c
+```c:main.c
 const s = "Hello World";
+is this line 2?
+is this line 3?
+
+is this line 5?
 ```
 
 `const` is a keyword, `s` is the constant name..
