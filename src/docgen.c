@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +17,8 @@ typedef enum {
 
 static char pending_line[MAX_LINE];
 static int has_pending_line;
+static char *highlight_js_content = NULL;
+static size_t highlight_js_length = 0;
 static char heading_ids[MAX_HEADING_IDS][MAX_ID_LENGTH];
 static size_t heading_id_count;
 static int link_error;
@@ -861,7 +864,11 @@ static const char *known_language_name(const char *language)
         { "bem", "BEM" },
         { "txt", "Txt" },
         { "assembly", "Assembly" },
-        { "asm", "Assembly" }
+        { "asm", "Assembly" },
+        { "sh", "Shell" },
+        { "shell", "Shell" },
+        { "bash", "Shell" },
+        { "zsh", "Shell" }
     };
 
     size_t i;
@@ -1081,13 +1088,27 @@ static int process_code_block(FILE *in, FILE *out, char *opening_line)
     int status;
     int first_content_line = 1;
     const char *known;
+    int is_shell;
 
     if (!parse_fence(opening_line, language, sizeof(language), filename, sizeof(filename))) {
         fprintf(stderr, "Invalid code block.\n");
         return 0;
     }
 
-    fputs("<div class=\"doc-code-block gb-code-block\" data-code-editor>\n", out);
+    is_shell = strcmp(language, "sh") == 0 ||
+               strcmp(language, "shell") == 0 ||
+               strcmp(language, "bash") == 0 ||
+               strcmp(language, "zsh") == 0;
+
+    if (is_shell) {
+        filename[0] = '\0';
+    }
+
+    if (is_shell) {
+        fputs("<div class=\"doc-code-block gb-code-block doc-shell\" data-code-editor data-no-highlight>\n", out);
+    } else {
+        fputs("<div class=\"doc-code-block gb-code-block\" data-code-editor>\n", out);
+    }
 
     fputs("<div class=\"doc-code-title gb-code-header\">\n", out);
 
@@ -1116,10 +1137,14 @@ static int process_code_block(FILE *in, FILE *out, char *opening_line)
     fputs("</div>\n", out);
 
     fputs("<div class=\"doc-editor-shell\">\n", out);
-    fputs("<div class=\"doc-gutter gb-gutter\" aria-hidden=\"true\"></div>\n", out);
+
+    if (!is_shell) {
+        fputs("<div class=\"doc-gutter gb-gutter\" aria-hidden=\"true\"></div>\n", out);
+    }
+
     fputs("<pre><code", out);
 
-    if (language[0] != '\0') {
+    if (language[0] != '\0' && !is_shell) {
         fputs(" class=\"language-", out);
         write_escaped(out, language);
         fputs("\"", out);
@@ -1339,6 +1364,85 @@ static int process_list(FILE *in, FILE *out, char *first_line)
 }
 
 
+static char *wrap_rendered_text(const char *source)
+{
+    size_t source_length = strlen(source);
+    size_t capacity = source_length + (source_length / 90) + 2;
+    char *result = malloc(capacity);
+    size_t result_length = 0;
+    size_t position = 0;
+
+    if (result == NULL) {
+        return NULL;
+    }
+
+    while (position < source_length) {
+        size_t visible = 0;
+        size_t last_space = (size_t)-1;
+        size_t last_visible = position;
+        size_t index = position;
+
+        while (index < source_length && visible < 90) {
+            if (source[index] == '<') {
+                while (index < source_length && source[index] != '>') {
+                    index++;
+                }
+
+                if (index < source_length) {
+                    index++;
+                }
+
+                continue;
+            }
+
+            if (source[index] == ' ') {
+                last_space = index;
+            }
+
+            last_visible = index;
+            visible++;
+            index++;
+        }
+
+        if (index >= source_length) {
+            size_t remaining = source_length - position;
+
+            memcpy(result + result_length, source + position, remaining);
+            result_length += remaining;
+            break;
+        }
+
+        {
+            size_t break_index;
+            int skip_space;
+
+            if (last_space != (size_t)-1 && last_space >= position) {
+                break_index = last_space;
+                skip_space = 1;
+            } else {
+                break_index = last_visible;
+                skip_space = 0;
+            }
+
+            {
+                size_t copy_length = skip_space
+                    ? (break_index - position)
+                    : (break_index - position + 1);
+
+                memcpy(result + result_length, source + position, copy_length);
+                result_length += copy_length;
+            }
+
+            result[result_length++] = '\n';
+            position = break_index + 1;
+        }
+    }
+
+    result[result_length] = '\0';
+    return result;
+}
+
+
 static int process_paragraph(FILE *in, FILE *out, char *first_line)
 {
     char paragraph[MAX_LINE];
@@ -1374,7 +1478,7 @@ static int process_paragraph(FILE *in, FILE *out, char *first_line)
         next = trim(line);
 
         if (*next == '\0' || *next == '#' || *next == '|' || is_fence_line(next) ||
-            is_list_item(next)) {
+            is_list_item(next) || strncmp(next, ":::", 3) == 0) {
             stash_line(line);
             break;
         }
@@ -1394,7 +1498,31 @@ static int process_paragraph(FILE *in, FILE *out, char *first_line)
     }
 
     fputs("<p class=\"doc-paragraph\">", out);
-    write_inline(out, paragraph);
+
+    {
+        char *rendered = NULL;
+        size_t rendered_length = 0;
+        FILE *memory = open_memstream(&rendered, &rendered_length);
+
+        if (memory != NULL) {
+            write_inline(memory, paragraph);
+            fclose(memory);
+
+            char *wrapped = wrap_rendered_text(rendered);
+
+            if (wrapped != NULL) {
+                fputs(wrapped, out);
+                free(wrapped);
+            } else {
+                fputs(rendered, out);
+            }
+
+            free(rendered);
+        } else {
+            write_inline(out, paragraph);
+        }
+    }
+
     fputs("</p>\n", out);
 
     return 1;
@@ -1485,24 +1613,80 @@ static int write_document_start(FILE *out, FILE *css)
 }
 
 
+static int load_highlight_js(const char *path)
+{
+    FILE *file;
+    long size;
+    char *buffer;
+    size_t read;
+
+    file = fopen(path, "rb");
+
+    if (file == NULL) {
+        return 0;
+    }
+
+    if (fseek(file, 0, SEEK_END) != 0) {
+        fclose(file);
+        return 0;
+    }
+
+    size = ftell(file);
+
+    if (size < 0) {
+        fclose(file);
+        return 0;
+    }
+
+    rewind(file);
+
+    buffer = malloc((size_t)size + 1);
+
+    if (buffer == NULL) {
+        fclose(file);
+        return 0;
+    }
+
+    read = fread(buffer, 1, (size_t)size, file);
+    fclose(file);
+
+    if (read != (size_t)size) {
+        free(buffer);
+        return 0;
+    }
+
+    buffer[size] = '\0';
+    highlight_js_content = buffer;
+    highlight_js_length = (size_t)size;
+    return 1;
+}
+
+
 static void write_document_end(FILE *out)
 {
+    fputs("  <script>\n", out);
+
+    if (highlight_js_content != NULL) {
+        fwrite(highlight_js_content, 1, highlight_js_length, out);
+        fputc('\n', out);
+    }
+
     fputs(
-        "  <script>\n"
         "function copyCode(button) {\n"
-        "  const code = button.closest('.gb-code-block').querySelector('code').innerText;\n"
-        "  navigator.clipboard.writeText(code);\n"
-        "  button.innerText = 'Copied';\n"
-        "  setTimeout(() => button.innerText = 'Copy', 1500);\n"
+        "  const block = button.closest('.gb-code-block, .doc-code-block');\n"
+        "  const code = block.querySelector('code');\n"
+        "  navigator.clipboard.writeText(code.textContent);\n"
+        "  button.textContent = 'Copied';\n"
+        "  setTimeout(() => button.textContent = 'Copy', 1500);\n"
         "}\n"
         "document.querySelectorAll('[data-code-editor]').forEach((block) => {\n"
-        "  const code = block.querySelector('code');\n"
+        "  const codeEl = block.querySelector('code');\n"
         "  const gutter = block.querySelector('.gb-gutter');\n"
-        "  function syncGutter() {\n"
-        "    const lines = code.textContent.split(String.fromCharCode(10)).length;\n"
-        "    gutter.textContent = Array.from({ length: lines }, (_, i) => i + 1).join(String.fromCharCode(10));\n"
-        "  }\n"
-        "  syncGutter();\n"
+        "  if (!codeEl) { return; }\n"
+        "  if (window.hljs && !block.hasAttribute('data-no-highlight')) { hljs.highlightElement(codeEl); }\n"
+        "  if (!gutter) { return; }\n"
+        "  const lines = codeEl.textContent.split('\\n').length;\n"
+        "  gutter.textContent = Array.from({ length: lines }, (_, i) => i + 1).join('\\n');\n"
         "});\n"
         "  </script>\n"
         "  </div>\n"
@@ -1512,6 +1696,118 @@ static void write_document_end(FILE *out)
     );
 }
 
+
+
+static int parse_details_directive(const char *line, char *title, size_t capacity);
+
+static int process_details(FILE *in, FILE *out, const char *title)
+{
+    char line[MAX_LINE];
+    int status;
+
+    fputs("<details>\n", out);
+    fputs("  <summary>", out);
+    write_escaped(out, title);
+    fputs("</summary>\n", out);
+
+    for (;;) {
+        char *content;
+        char nested_title[MAX_LINE];
+
+        if (has_pending_line) {
+            strcpy(line, pending_line);
+            has_pending_line = 0;
+            status = 1;
+        } else {
+            status = read_line(in, line, sizeof(line));
+        }
+
+        if (status < 0) {
+            fprintf(stderr, "Input line exceeds maximum length.\n");
+            return 0;
+        }
+
+        if (status == 0) {
+            fprintf(stderr, "Missing closing ::: for details block.\n");
+            return 0;
+        }
+
+        content = trim(line);
+
+        if (*content == '\0') {
+            continue;
+        }
+
+        if (strcmp(content, ":::") == 0) {
+            break;
+        }
+
+        if (parse_details_directive(content, nested_title, sizeof(nested_title))) {
+            if (!process_details(in, out, nested_title)) {
+                return 0;
+            }
+            continue;
+        }
+
+        if (content[0] == '#') {
+            size_t level = 0;
+            char *heading_title;
+            char id[MAX_ID_LENGTH];
+            int has_id;
+
+            while (content[level] == '#') {
+                level++;
+            }
+
+            if (level > 4 || content[level] != ' ') {
+                fprintf(stderr, "Unsupported Markdown heading: %s\n", content);
+                return 0;
+            }
+
+            heading_title = trim(content + level + 1);
+
+            if (*heading_title == '\0') {
+                fprintf(stderr, "Empty heading.\n");
+                return 0;
+            }
+
+            if (!extract_heading_id(heading_title, id, &has_id)) {
+                return 0;
+            }
+
+            write_heading(out, heading_title, level, has_id ? id : NULL);
+            continue;
+        }
+
+        if (is_fence_line(content)) {
+            if (!process_code_block(in, out, line)) {
+                return 0;
+            }
+            continue;
+        }
+
+        if (is_list_item(content)) {
+            if (!process_list(in, out, line)) {
+                return 0;
+            }
+            continue;
+        }
+
+        if (is_table_line(content)) {
+            if (!process_table(in, out, content)) {
+                return 0;
+            }
+            continue;
+        }
+
+        if (!process_paragraph(in, out, line)) {
+            return 0;
+        }
+    }
+
+    fputs("</details>\n", out);
+    return 1;
+}
 
 
 static int process_markdown(FILE *in, FILE *out)
@@ -1572,7 +1868,24 @@ static int process_markdown(FILE *in, FILE *out)
             }
 
             write_heading(out, title, level, has_id ? id : NULL);
+
             continue;
+        }
+
+        if (strcmp(content, ":::") == 0) {
+            continue;
+        }
+
+        {
+            char details_title[MAX_LINE];
+
+            if (parse_details_directive(content, details_title, sizeof(details_title))) {
+                if (!process_details(in, out, details_title)) {
+                    return 0;
+                }
+
+                continue;
+            }
         }
 
         if (is_fence_line(content)) {
@@ -1613,12 +1926,79 @@ static int process_markdown(FILE *in, FILE *out)
 
 
 
-static int collect_heading_ids(FILE *in)
+static int parse_details_directive(const char *line, char *title, size_t capacity)
+{
+    const char *p = line;
+    size_t i = 0;
+
+    while (isspace((unsigned char)*p)) {
+        p++;
+    }
+
+    if (strncmp(p, ":::", 3) != 0) {
+        return 0;
+    }
+
+    p += 3;
+
+    if (!isspace((unsigned char)*p)) {
+        return 0;
+    }
+
+    while (isspace((unsigned char)*p)) {
+        p++;
+    }
+
+    if (strncmp(p, "details", 7) != 0) {
+        return 0;
+    }
+
+    p += 7;
+
+    if (isalnum((unsigned char)*p) || *p == '_') {
+        return 0;
+    }
+
+    while (isspace((unsigned char)*p)) {
+        p++;
+    }
+
+    if (*p != '"') {
+        return 0;
+    }
+
+    p++;
+
+    while (*p != '\0' && *p != '"') {
+        if (i + 1 < capacity) {
+            title[i++] = *p;
+        }
+        p++;
+    }
+
+    if (*p != '"') {
+        return 0;
+    }
+
+    p++;
+
+    while (isspace((unsigned char)*p)) {
+        p++;
+    }
+
+    if (*p != '\0') {
+        return 0;
+    }
+
+    title[i] = '\0';
+    return 1;
+}
+
+
+static int collect_heading_ids_stream(FILE *in, int stop_at_close)
 {
     char line[MAX_LINE];
     int status;
-
-    heading_id_count = 0;
 
     for (;;) {
         char *content;
@@ -1626,6 +2006,7 @@ static int collect_heading_ids(FILE *in)
         char *title;
         char id[MAX_ID_LENGTH];
         int has_id;
+        char details_title[MAX_LINE];
 
         status = read_line(in, line, sizeof(line));
 
@@ -1635,6 +2016,10 @@ static int collect_heading_ids(FILE *in)
         }
 
         if (status == 0) {
+            if (stop_at_close) {
+                fprintf(stderr, "Missing closing ::: for details block.\n");
+                return 0;
+            }
             break;
         }
 
@@ -1664,6 +2049,17 @@ static int collect_heading_ids(FILE *in)
 
         if (*content == '\0') {
             continue;
+        }
+
+        if (parse_details_directive(content, details_title, sizeof(details_title))) {
+            if (!collect_heading_ids_stream(in, 1)) {
+                return 0;
+            }
+            continue;
+        }
+
+        if (stop_at_close && strcmp(content, ":::") == 0) {
+            break;
         }
 
         if (*content != '#') {
@@ -1697,12 +2093,20 @@ static int collect_heading_ids(FILE *in)
 }
 
 
+static int collect_heading_ids(FILE *in)
+{
+    heading_id_count = 0;
+    return collect_heading_ids_stream(in, 0);
+}
+
+
 
 int main(int argc, char **argv)
 {
     const char *input_path = NULL;
     const char *output_path = NULL;
     const char *css_path = NULL;
+    const char *highlight_js_path = NULL;
 
     FILE *input;
     FILE *output;
@@ -1725,6 +2129,23 @@ int main(int argc, char **argv)
             }
 
             css_path = argv[++i];
+            continue;
+        }
+
+        if (strcmp(argv[i], "-j") == 0 ||
+            strcmp(argv[i], "--js") == 0 ||
+            strcmp(argv[i], "--highlight") == 0) {
+
+            if (highlight_js_path != NULL || i + 1 >= argc) {
+                fprintf(
+                    stderr,
+                    "Usage: %s <input.md> <output.html> [-s <style.css>] [-j <highlight.js>]\n",
+                    argv[0]
+                );
+                return EXIT_FAILURE;
+            }
+
+            highlight_js_path = argv[++i];
             continue;
         }
 
@@ -1768,6 +2189,21 @@ int main(int argc, char **argv)
         }
     }
 
+    if (highlight_js_path != NULL) {
+        if (!load_highlight_js(highlight_js_path)) {
+            fprintf(stderr, "Cannot open highlight.js file.\n");
+            fclose(input);
+
+            if (css != NULL) {
+                fclose(css);
+            }
+
+            return EXIT_FAILURE;
+        }
+    } else {
+        load_highlight_js("src/highlight.js");
+    }
+
     output = fopen(output_path, "w");
 
     if (output == NULL) {
@@ -1797,6 +2233,7 @@ int main(int argc, char **argv)
     }
 
     rewind(input);
+
 
     success = write_document_start(output, css);
 

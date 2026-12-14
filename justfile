@@ -5,5 +5,5 @@ build:
 
 run: build
     mkdir -p dist
-    ./build/docgen doc/index.md dist/index.html -s src/styles.css
+    ./build/docgen doc/index.md dist/index.html -s src/styles.css -j src/highlight.js
 
