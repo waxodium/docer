@@ -554,14 +554,40 @@ static int parse_table_row(
     start = line;
 
     for (;;) {
-        char *separator = strchr(start, '|');
+        char *separator = NULL;
+        char *cursor;
 
         if (count >= MAX_COLUMNS) {
             return 0;
         }
 
+        for (cursor = start; *cursor != '\0'; cursor++) {
+            if (*cursor == '\\' && cursor[1] == '|') {
+                cursor++;
+            } else if (*cursor == '|') {
+                separator = cursor;
+                break;
+            }
+        }
+
         if (separator != NULL) {
             *separator = '\0';
+        }
+
+        {
+            char *read = start;
+            char *write = start;
+
+            while (*read != '\0') {
+                if (*read == '\\' && read[1] == '|') {
+                    *write++ = '|';
+                    read += 2;
+                } else {
+                    *write++ = *read++;
+                }
+            }
+
+            *write = '\0';
         }
 
         cells[count++] = trim(start);
@@ -747,7 +773,7 @@ static int process_table(
     }
 
     if (separator_columns != columns) {
-        fprintf(stderr, "Table column count mismatch.\n");
+        fprintf(stderr, "Table column count mismatch: %s\n", line);
         return 0;
     }
 
@@ -783,7 +809,7 @@ static int process_table(
         }
 
         if (row_columns != columns) {
-            fprintf(stderr, "Table column count mismatch.\n");
+            fprintf(stderr, "Table column count mismatch: %s\n", line);
             return 0;
         }
 
@@ -1477,7 +1503,7 @@ static int process_paragraph(FILE *in, FILE *out, char *first_line)
 
         next = trim(line);
 
-        if (*next == '\0' || *next == '#' || *next == '|' || is_fence_line(next) ||
+        if (*next == '\0' || *next == '#' || *next == '|' || *next == '>' || is_fence_line(next) ||
             is_list_item(next) || strncmp(next, ":::", 3) == 0) {
             stash_line(line);
             break;
@@ -1679,6 +1705,10 @@ static void write_document_end(FILE *out)
         "  button.textContent = 'Copied';\n"
         "  setTimeout(() => button.textContent = 'Copy', 1500);\n"
         "}\n"
+        "function collapseDetails(button) {\n"
+        "  const details = button.closest('details');\n"
+        "  if (details) { details.open = false; }\n"
+        "}\n"
         "document.querySelectorAll('[data-code-editor]').forEach((block) => {\n"
         "  const codeEl = block.querySelector('code');\n"
         "  const gutter = block.querySelector('.gb-gutter');\n"
@@ -1698,6 +1728,274 @@ static void write_document_end(FILE *out)
 
 
 
+static int process_markdown(FILE *in, FILE *out);
+
+static int line_is_quote(const char *line)
+{
+    while (*line == ' ' || *line == '\t') {
+        line++;
+    }
+
+    return *line == '>';
+}
+
+
+static int line_is_blank(const char *line)
+{
+    while (*line == ' ' || *line == '\t') {
+        line++;
+    }
+
+    return *line == '\0';
+}
+
+
+static void strip_quote_prefix(const char *line, char *output, size_t capacity)
+{
+    const char *p = line;
+
+    while (*p == ' ' || *p == '\t') {
+        p++;
+    }
+
+    if (*p == '>') {
+        p++;
+    }
+
+    if (*p == ' ') {
+        p++;
+    }
+
+    if (capacity == 0) {
+        return;
+    }
+
+    snprintf(output, capacity, "%s", p);
+}
+
+
+static int process_quote(FILE *in, FILE *out, char *first_line)
+{
+    char **collected = NULL;
+    size_t collected_count = 0;
+    size_t collected_capacity = 0;
+    char current[MAX_LINE];
+    size_t i;
+    int status;
+    char first_inner[MAX_LINE];
+    char alert_type[MAX_LINE];
+    char *alert_rest;
+    int is_alert = 0;
+    FILE *temp;
+
+    if (!line_is_quote(first_line)) {
+        return process_paragraph(in, out, first_line);
+    }
+
+    /* Collect consecutive quoted lines. */
+    {
+        char *copy = malloc(strlen(first_line) + 1);
+
+        if (copy == NULL) {
+            fprintf(stderr, "Out of memory.\n");
+            return 0;
+        }
+
+        strcpy(copy, first_line);
+
+        if (collected_count >= collected_capacity) {
+            size_t new_capacity = collected_capacity == 0 ? 16 : collected_capacity * 2;
+            char **grown = realloc(collected, new_capacity * sizeof(*grown));
+
+            if (grown == NULL) {
+                fprintf(stderr, "Out of memory.\n");
+                free(copy);
+                free(collected);
+                return 0;
+            }
+
+            collected = grown;
+            collected_capacity = new_capacity;
+        }
+
+        collected[collected_count++] = copy;
+    }
+
+    for (;;) {
+        status = next_line(in, current, sizeof(current));
+
+        if (status < 0) {
+            fprintf(stderr, "Input line exceeds maximum length.\n");
+            for (i = 0; i < collected_count; i++) {
+                free(collected[i]);
+            }
+            free(collected);
+            return 0;
+        }
+
+        if (status == 0) {
+            break;
+        }
+
+        if (line_is_blank(current)) {
+            break;
+        }
+
+        if (!line_is_quote(current)) {
+            stash_line(current);
+            break;
+        }
+
+        {
+            char *copy = malloc(strlen(current) + 1);
+
+            if (copy == NULL) {
+                fprintf(stderr, "Out of memory.\n");
+                for (i = 0; i < collected_count; i++) {
+                    free(collected[i]);
+                }
+                free(collected);
+                return 0;
+            }
+
+            strcpy(copy, current);
+
+            if (collected_count >= collected_capacity) {
+                size_t new_capacity = collected_capacity == 0 ? 16 : collected_capacity * 2;
+                char **grown = realloc(collected, new_capacity * sizeof(*grown));
+
+                if (grown == NULL) {
+                    fprintf(stderr, "Out of memory.\n");
+                    free(copy);
+                    for (i = 0; i < collected_count; i++) {
+                        free(collected[i]);
+                    }
+                    free(collected);
+                    return 0;
+                }
+
+                collected = grown;
+                collected_capacity = new_capacity;
+            }
+
+            collected[collected_count++] = copy;
+        }
+    }
+
+    strip_quote_prefix(collected[0], first_inner, sizeof(first_inner));
+
+    alert_type[0] = '\0';
+    alert_rest = NULL;
+
+    if (strncmp(first_inner, "[!", 2) == 0) {
+        char *end = strchr(first_inner + 2, ']');
+
+        if (end != NULL && end > first_inner + 2) {
+            size_t type_length = (size_t)(end - (first_inner + 2));
+
+            if (type_length < sizeof(alert_type)) {
+                memcpy(alert_type, first_inner + 2, type_length);
+                alert_type[type_length] = '\0';
+
+                alert_rest = end + 1;
+
+                while (*alert_rest == ' ' || *alert_rest == '\t') {
+                    alert_rest++;
+                }
+
+                if (strcmp(alert_type, "NOTE") == 0) {
+                    is_alert = 1;
+                }
+            }
+        }
+    }
+
+    temp = tmpfile();
+
+    if (temp == NULL) {
+        fprintf(stderr, "Cannot create temporary file.\n");
+        for (i = 0; i < collected_count; i++) {
+            free(collected[i]);
+        }
+        free(collected);
+        return 0;
+    }
+
+    if (is_alert) {
+        if (*alert_rest != '\0') {
+            fputs(alert_rest, temp);
+            fputc('\n', temp);
+        }
+
+        for (i = 1; i < collected_count; i++) {
+            char inner[MAX_LINE];
+
+            strip_quote_prefix(collected[i], inner, sizeof(inner));
+            fputs(inner, temp);
+            fputc('\n', temp);
+        }
+    } else {
+        for (i = 0; i < collected_count; i++) {
+            char inner[MAX_LINE];
+
+            strip_quote_prefix(collected[i], inner, sizeof(inner));
+            fputs(inner, temp);
+            fputc('\n', temp);
+        }
+    }
+
+    fflush(temp);
+    rewind(temp);
+
+    if (is_alert) {
+        fputs("<blockquote class=\"doc-quote doc-quote-note\" role=\"alert\">\n", out);
+        fputs("<p class=\"doc-quote-title\">Note</p>\n", out);
+    } else {
+        fputs("<blockquote class=\"doc-quote\">\n", out);
+    }
+
+    {
+        char saved_pending[MAX_LINE];
+        int saved_has_pending = has_pending_line;
+
+        if (saved_has_pending) {
+            strcpy(saved_pending, pending_line);
+        }
+
+        has_pending_line = 0;
+
+        if (!process_markdown(temp, out)) {
+            if (saved_has_pending) {
+                strcpy(pending_line, saved_pending);
+                has_pending_line = 1;
+            }
+            fclose(temp);
+            for (i = 0; i < collected_count; i++) {
+                free(collected[i]);
+            }
+            free(collected);
+            return 0;
+        }
+
+        if (saved_has_pending) {
+            strcpy(pending_line, saved_pending);
+            has_pending_line = 1;
+        }
+    }
+
+    fputs("</blockquote>\n", out);
+
+    fclose(temp);
+
+    for (i = 0; i < collected_count; i++) {
+        free(collected[i]);
+    }
+    free(collected);
+
+    return 1;
+}
+
+
 static int parse_details_directive(const char *line, char *title, size_t capacity);
 
 static int process_details(FILE *in, FILE *out, const char *title)
@@ -1705,10 +2003,14 @@ static int process_details(FILE *in, FILE *out, const char *title)
     char line[MAX_LINE];
     int status;
 
-    fputs("<details>\n", out);
-    fputs("  <summary>", out);
+    fputs("<details class=\"doc-details\">\n", out);
+    fputs("  <summary class=\"doc-details-summary\">", out);
     write_escaped(out, title);
     fputs("</summary>\n", out);
+    fputs("  <div class=\"doc-details-body\">\n", out);
+    fputs("  <button type=\"button\" class=\"doc-details-fold doc-details-fold-side\" onclick=\"collapseDetails(this)\" aria-label=\"Collapse section\"></button>\n", out);
+    fputs("  <button type=\"button\" class=\"doc-details-fold doc-details-fold-top\" onclick=\"collapseDetails(this)\" aria-label=\"Collapse section\"></button>\n", out);
+    fputs("  <button type=\"button\" class=\"doc-details-fold doc-details-fold-bottom\" onclick=\"collapseDetails(this)\" aria-label=\"Collapse section\"></button>\n", out);
 
     for (;;) {
         char *content;
@@ -1800,11 +2102,20 @@ static int process_details(FILE *in, FILE *out, const char *title)
             continue;
         }
 
+        if (line_is_quote(content)) {
+            if (!process_quote(in, out, line)) {
+                return 0;
+            }
+            continue;
+        }
+
         if (!process_paragraph(in, out, line)) {
             return 0;
         }
     }
 
+    fputs("  <button type=\"button\" class=\"doc-details-collapse\" onclick=\"collapseDetails(this)\">Collapse section</button>\n", out);
+    fputs("  </div>\n", out);
     fputs("</details>\n", out);
     return 1;
 }
@@ -1906,6 +2217,14 @@ static int process_markdown(FILE *in, FILE *out)
 
         if (is_table_line(content)) {
             if (!process_table(in, out, content)) {
+                return 0;
+            }
+
+            continue;
+        }
+
+        if (line_is_quote(content)) {
+            if (!process_quote(in, out, line)) {
                 return 0;
             }
 
