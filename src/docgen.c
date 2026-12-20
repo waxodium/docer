@@ -357,7 +357,7 @@ static void write_inline(FILE *out, const char *text)
 
                             fputs("<a class=\"doc-link\" href=\"", out);
                             write_escaped(out, url);
-                            fputs("\" target=\"_blank\" rel=\"noopener noreferrer\">", out);
+                            fputs("\" target=\"_self\" rel=\"noopener noreferrer\">", out);
                             write_inline(out, label);
                             fputs("</a>", out);
 
@@ -565,6 +565,22 @@ static int parse_table_row(
             if (*cursor == '\\' && cursor[1] == '|') {
                 cursor++;
             } else if (*cursor == '|') {
+                int starts_inline_code = 0;
+                {
+                    if (cursor > start && cursor[-1] == '`') {
+                        if (cursor == start + 1) {
+                            starts_inline_code = 1;
+                        } else if (cursor[-2] != '\\') {
+                            starts_inline_code = 1;
+                        }
+                    }
+                }
+
+                if (starts_inline_code) {
+                    cursor++;
+                    continue;
+                }
+
                 separator = cursor;
                 break;
             }
@@ -755,10 +771,10 @@ static int process_table(
     int status;
     size_t i;
 
-    if (!parse_table_row(header_line, header_cells, &columns)) {
-        fprintf(stderr, "Invalid table header.\n");
-        return 0;
-    }
+            if (!parse_table_row(header_line, header_cells, &columns)) {
+            fprintf(stderr, "Invalid table header: %s\n", header_line);
+            return 0;
+        }
 
     status = read_line(in, line, sizeof(line));
 
@@ -767,15 +783,16 @@ static int process_table(
         return 0;
     }
 
-    if (!parse_table_row(line, separator_cells, &separator_columns)) {
-        fprintf(stderr, "Invalid table separator.\n");
-        return 0;
-    }
+            if (!parse_table_row(line, separator_cells, &separator_columns)) {
+            fprintf(stderr, "Invalid table separator: %s\n", line);
+            return 0;
+        }
 
-    if (separator_columns != columns) {
-        fprintf(stderr, "Table column count mismatch: %s\n", line);
-        return 0;
-    }
+        if (separator_columns != columns) {
+            fprintf(stderr, "Table separator column count mismatch: got %zu, expected %zu: %s\n",
+                    (size_t)separator_columns, columns, line);
+            return 0;
+        }
 
     for (i = 0; i < columns; i++) {
         if (!parse_alignment(separator_cells[i], &alignments[i])) {
@@ -804,12 +821,13 @@ static int process_table(
         }
 
         if (!parse_table_row(line, row_cells, &row_columns)) {
-            fprintf(stderr, "Invalid table row.\n");
+            fprintf(stderr, "Invalid table row: %s\n", line);
             return 0;
         }
 
         if (row_columns != columns) {
-            fprintf(stderr, "Table column count mismatch: %s\n", line);
+            fprintf(stderr, "Table row column count mismatch: got %zu, expected %zu: %s\n",
+                    (size_t)row_columns, columns, line);
             return 0;
         }
 
