@@ -1,9 +1,13 @@
-
 build:
     mkdir -p build
-    cc -std=c11 -Wall -Wextra -Wpedantic src/docgen.c -o build/docgen
+    zig build-exe src/main.zig -O ReleaseSafe -femit-bin=build/docer
 
 run: build
     mkdir -p dist
-    ./build/docgen doc/index.md dist/index.html -s src/styles.css
+    ./build/docer doc/index.md dist/index.html -s src/styles.css -j src/highlight.js
 
+test:
+    zig test src/headings.zig
+
+fmt:
+    zig fmt src
